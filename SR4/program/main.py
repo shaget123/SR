@@ -1,5 +1,7 @@
 """Okno startowe i panele administracji oraz wyborów."""
 
+# Osoba 1 — interfejs graficzny, formularze i wspólne kontrolki
+
 import queue
 import threading
 import tkinter as tk
@@ -292,6 +294,8 @@ class Application:
         self.probe.config(state=active if joined and not snapshot.get("crashed") else "disabled")
         self.stop_button.config(text="Opuść pierścień" if joined or not running else "Anuluj zgłoszenie")
 
+    # Osoba 2 — obsługa zgłoszeń i pobieranie składu z rejestru
+
     def selection(self):
         choice = self.table.selection()
         tags = self.table.item(choice[0], "tags") if choice else ()
@@ -388,6 +392,8 @@ class Application:
             self.previous.config(text=f"Poprzednik • {previous}")
             self.status.config(text=f"Proponowane miejsce w pierścieniu   •   {previous} → Ty → {self.order[index]}")
 
+    # Osoba 1 — uruchamianie i zatrzymywanie usług z okna
+
     def start_service(self):
         try:
             ip, timeout, address = self.network_config()
@@ -456,6 +462,8 @@ class Application:
             else:
                 self.root.destroy()
 
+    # Osoba 2 — widok zgłoszeń i aktualnego składu po stronie rejestru
+
     def render_registry(self):
         rows, version, ready = self.service.snapshot()
         title = f"Pierścień v{version}" + ("" if ready else " • uzgadnianie")
@@ -483,66 +491,146 @@ class Application:
             self.table.delete(key)
         self.selection()
 
+    # Osoba 4 — widok wyborów i pierścienia po stronie węzła
+
+    # Definiuje metodę rysowania w klasie Application. self oznacza bieżące okno.
     def draw(self):
+        # == porównuje tryb okna z tekstem "node". Kodu pod if używa okno węzła.
         if self.role == "node":
+            # Przekazuje do diagramu płótno, ostatni stan lub pusty słownik oraz ID węzła, jeśli
+            # usługa już działa.
             display_ring(self.canvas, self.last or {}, self.service.id if self.service else None)
 
+    # Definiuje metodę, która odświeża napisy i diagram w oknie węzła.
     def render_node(self):
+        # Wywołuje snapshot() na węźle i przypisuje słownik z aktualnym stanem do zmiennej s.
         s = self.service.snapshot()
+        # Porównuje cały nowy słownik s z poprzednim odczytem zapamiętanym w self.last.
         if s == self.last:
+            # return kończy to wywołanie metody. Przy identycznym stanie można pominąć odświeżanie.
             return
+        # Zapamiętuje nowy odczyt. draw() wykorzysta go do rysowania, a następne odświeżenie do
+        # porównania.
         self.last = s
+        # s["state"] odczytuje stan ze słownika. in sprawdza, czy stan należy do podanej pary
+        # wartości.
         if s["state"] in ("removed", "rejected"):
+            # Gdy rejestr usunął węzeł lub odrzucił zgłoszenie, wywołuje obsługę zatrzymania węzła w
+            # oknie.
             self.stop()
+            # config(text=...) zmienia etykietę statusu. if w środku wybiera komunikat o usunięciu.
             self.status.config(text="Usunięto z pierścienia." if s["state"] == "removed"
+                               # else wybiera tekst o odrzuconym zgłoszeniu, bo zewnętrzny if
+                               # dopuszcza dwa stany.
                                else "Odrzucono zgłoszenie. Powód podano w logu.")
+            # Kończy odświeżanie po ustawieniu komunikatu.
             return
+        # Pobiera ID tego węzła z obiektu self.service i zapisuje je w nid.
         nid = self.service.id
+        # Tworzy napis z portem. W adresie (IP, port) indeks [1] oznacza drugi element, czyli port.
         details = f"Port węzła • {self.service.address[1]}"
+        # is not None sprawdza, czy węzeł otrzymał z rejestru czas między cyklami kontroli.
         if s["interval"] is not None:
+            # += dopisuje czas i próg prób PING do napisu. :g pokazuje np. 2 zamiast 2.0.
             details += f"     |     Z rejestru • odświeżanie co {s['interval']:g} s, próby PING {s['attempts']}"
+        # Wstawia gotowy napis do etykiety szczegółów w oknie.
         self.details.config(text=details)
+        # Wyciąga z odczytu pełny pierścień. Każdy element ma postać (IP, port, ID).
         ring = s["ring"]
+        # not odwraca prawdę i fałsz. Ten blok działa przy braku połączenia z rejestrem.
         if not s["connected"]:
+            # Jeśli ring zawiera wpisy, program pokazuje, że korzysta z lokalnej listy. Pusta lista
+            # oznacza próbę połączenia.
             connection = "Rejestr offline • lista lokalna" if ring else "Próba połączenia z rejestrem"
+        # elif sprawdza następny przypadek. Tutaj rejestr odpowiada, a zgłoszenie czeka na decyzję.
         elif s["state"] == "pending":
+            # Pokazuje połączenie z rejestrem podczas oczekiwania na przyjęcie.
             connection = "Rejestr połączony"
+        # Sprawdza, czy aktywni uczestnicy nadal uzgadniają aktualną wersję składu.
         elif not s["ready"]:
+            # Ustawia tekst wyświetlany w trakcie uzgadniania składu.
             connection = "Uzgadnianie składu"
+        # else obsługuje przypadek połączonego rejestru i gotowego składu.
         else:
+            # Ustawia zwykły komunikat o działającym połączeniu.
             connection = "Rejestr połączony"
+        # Tworzy słownik tłumaczeń. [s["state"]] pobiera polską nazwę aktualnego stanu.
         state = {"joining": "Łączenie", "pending": "Czeka na akceptację", "accepted": "Przyjęty"}[s["state"]]
+        # Sprawdza, czy w tym oknie zasymulowano awarię węzła.
         if s["crashed"]:
+            # Podmienia opis stanu na napis o awarii.
             state = "AWARIA"
+            # Podmienia też tekst o kontakcie, który w czasie symulacji jest wstrzymany.
             connection = "Kontakt wstrzymany"
+        # Jeśli węzeł działa, sprawdza kolejno, czy bierze udział w wyborach.
         elif s["voting"]:
+            # Ustawia stan „Wybory w toku” na czas aktywnej rundy.
             state = "Wybory w toku"
+        # Gdy poprzednie warunki nie zaszły, sprawdza, czy węzeł zna już skład.
         elif ring:
+            # Przy działającym węźle ze znanym składem wyświetla „Aktywny”.
             state = "Aktywny"
+        # f przed napisem pozwala wstawić wartości z klamerek. Etykieta pokazuje ID, stan,
+        # połączenie i wersję składu.
         self.status.config(text=f"ID {nid}   •   {state}   •   {connection}   •   skład v{s['version']}")
+        # Rozpakowuje każdy wpis na IP (h), port (p) i ID (i). join() łączy gotowe napisy
+        # strzałkami.
         self.ring_text.set("Skład   •   " + "    →    ".join(f"{i} ({h}:{p})" for h, p, i in ring))
+        # Pobiera ze słownika ID lidera ustalone przez algorytm wyborczy.
         leader = s["leader"]
+        # Wybiera napis „Lider nieznany” dla None albo wstawia ID znanego lidera do napisu.
         outcome = "Lider nieznany" if leader is None else f"Lider • {leader}"
+        # Sprawdza, czy zapamiętane ID lidera znajduje się wśród niedostępnych węzłów.
         if leader in s["unavailable"]:
+            # Dopisuje brak odpowiedzi, gdy lider wciąż jest zapamiętany, ale kontakt z nim się nie
+            # udaje.
             outcome += " (brak odpowiedzi)"
+        # Oblicza sąsiadów i trasę, jeśli pełna lista pierścienia zawiera jakiekolwiek wpisy.
         if ring:
+            # Zachowuje samo ID z każdego wpisu w oryginalnej kolejności. Podkreślenia oznaczają
+            # pomijane IP i port.
             ids = [i for _, _, i in ring]
+            # index() podaje pozycję własnego ID na liście, licząc od zera.
             index = ids.index(nid)
+            # Wstawia poprzednie ID do etykiety. Przy indeksie 0 wyrażenie ids[-1] wskazuje ostatni
+            # element.
             self.previous.config(text=f"Poprzednik • {ids[index-1]}")
+            # Pokazuje następne ID. % to reszta z dzielenia, więc po ostatniej pozycji wraca do
+            # indeksu 0.
             self.successor.set(ids[(index + 1) % len(ids)])
+            # Buduje w tej samej kolejności listę ID, które odpowiadają według tego węzła.
             active = [i for i in ids if i not in s["unavailable"]]
+            # active[:1] daje listę z pierwszym ID, jeśli istnieje. map(str, ...) zamienia ID na
+            # tekst i join() spina je strzałkami.
             path = " → ".join(map(str, active + active[:1]))
+            # Wstawia tekst dostępnej trasy. path or "—" daje kreskę, gdy path jest pustym napisem.
             self.route.set("Trasa przez dostępne węzły   •   " + (path or "—"))
+            # Sprawdza, czy to lokalny węzeł jest w stanie symulowanej awarii.
             if s["crashed"]:
+                # Podmienia podsumowanie, bo podczas awarii lokalny węzeł wstrzymuje kontrolę innych
+                # uczestników.
                 outcome = "Awaria tego węzła   •   podgląd pozostałych uczestników jest wstrzymany"
+            # Tutaj trafia działający lokalny węzeł. Można pokazać jego miejsce na trasie.
             else:
+                # Szuka własnego ID na liście dostępnych uczestników, aby ustalić sąsiadów na tej
+                # trasie.
                 index = active.index(nid)
+                # Jeśli własne ID jest ID lidera, wyświetla rolę koordynatora. W innym przypadku
+                # jest uczestnikiem.
                 role = "Koordynator" if leader == nid else "Uczestnik"
+                # Dopisuje do podsumowania rolę i poprzednika na trasie po pominięciu awarii.
                 outcome += (f"     |     {role}     |     Na trasie   •   poprzednik {active[index-1]}"
+                            # Drugi f-string dołącza następnika. % zamyka dostępną trasę na jej
+                            # pierwszym elemencie.
                             f"     •   następnik {active[(index+1) % len(active)]}")
+        # Ustawia w oknie gotowy napis z wynikiem i rolą węzła albo komunikatem o awarii.
         self.outcome.config(text=outcome)
+        # Wywołuje draw(), które przekaże zapamiętany stan do diagramu.
         self.draw()
+        # Odświeża dostępność przycisków, np. „Rozpocznij wybory”.
         self.controls()
+
+    # Osoba 1 — cykliczne odświeżanie okna, odbieranie wyników i logi
 
     def poll(self):
         try:

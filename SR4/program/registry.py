@@ -1,5 +1,7 @@
 """Rejestr przyjmuje uczestników i rozdaje listę. Nie głosuje w wyborach."""
 
+# Osoba 2 — serwer rejestracji, przyjmowanie węzłów i utrzymywanie składu
+
 import json
 import os
 import threading

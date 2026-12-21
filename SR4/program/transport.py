@@ -1,5 +1,7 @@
 """Wspólny transport obu programów SunRPC. Dane JSON są pakowane jako XDR RpcStr."""
 
+# Osoba 3 — komunikacja sieciowa, adresy i obsługa SunRPC przez TCP
+
 import ipaddress
 import json
 import math
